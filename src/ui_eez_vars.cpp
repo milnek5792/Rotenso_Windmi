@@ -2,6 +2,7 @@
 #include "ui_eez_vars.h"
 #include "ui_eez_model.h"
 #include "app_cmd.h"
+#include "climate_cop.h"
 #include "climate_room.h"
 #include "climate_regulator.h"
 #include "net_wifi_mgr.h"
@@ -131,6 +132,16 @@ void set_var_teplota_vnitrni(float value) { uiEez.teplota_vnitrni = value; }
 
 const char* get_var_teplota_venkovni() { return fmtTempDeci(uiEez.teplota_venkovni); }
 void set_var_teplota_venkovni(float value) { uiEez.teplota_venkovni = value; }
+
+const char* get_var_cop() {
+  float cop = 0.0f;
+  if (!climateCopCurrent(&cop)) {
+    return "___";
+  }
+  char* buf = fmtSlot();
+  snprintf(buf, 28, "%.1f", (double)cop);
+  return buf;
+}
 
 float get_var_teplota_spad() { return uiEez.teplota_spad; }
 void set_var_teplota_spad(float value) { uiEez.teplota_spad = value; }

@@ -27,6 +27,7 @@ typedef struct _objects_t {
     lv_obj_t *panel_screen;
     lv_obj_t *panel_top;
     lv_obj_t *panel_bottom;
+    lv_obj_t *button_divider_4;
     lv_obj_t *button_divider_3;
     lv_obj_t *button_divider_2;
     lv_obj_t *button_divider_1;
@@ -70,6 +71,8 @@ typedef struct _objects_t {
     lv_obj_t *lbl_vstup_value;
     lv_obj_t *lbl_vystup_title;
     lv_obj_t *lbl_vystup_value;
+    lv_obj_t *lbl_cop_title;
+    lv_obj_t *lbl_cop_value;
     lv_obj_t *btn_menu;
     lv_obj_t *obj5;
 } objects_t;

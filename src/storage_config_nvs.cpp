@@ -49,6 +49,8 @@ constexpr const char* kKeyEnPwr3 = "en_p3";
 constexpr const char* kKeyEnPwr4 = "en_p4";
 constexpr const char* kKeyEnPwr5 = "en_p5";
 constexpr const char* kKeyEnPwr6 = "en_p6";
+constexpr const char* kKeyEnCop0 = "en_c0";
+constexpr const char* kKeyEnCop1 = "en_c1";
 constexpr uint32_t kPlanMagic = 0x504C414Eu;
 /** v5 = pevný packed payload (nezávislý na paddingu PlanTydenConfig v RAM). */
 constexpr uint16_t kPlanVersion = 5;
@@ -1007,6 +1009,70 @@ void storageSaveEnergyWeekPowerDay(int dayIndex, const uint16_t* daySamples) {
   (void)putEnergyDay(dayIndex, daySamples);
 }
 
+static const char* weekCopKey(int day) {
+  return (day == 1) ? kKeyEnCop1 : kKeyEnCop0;
+}
+
+static bool putEnergyCopDay(int d, const uint8_t* daySamples) {
+  if (d < 0 || d > 1 || !daySamples) {
+    return true;
+  }
+  const char* key = weekCopKey(d);
+  const size_t want = 1440;
+  s_prefs.remove(key);
+  const size_t got = s_prefs.putBytes(key, daySamples, want);
+  if (got != want) {
+    Serial.printf("[NVS] %s putBytes FAIL (%u/%u) — NVS plné?\n", key,
+                  (unsigned)got, (unsigned)want);
+    return false;
+  }
+  return true;
+}
+
+bool storageLoadEnergyWeekCop(uint8_t* dst, size_t count) {
+  if (!dst || count < 7 * 1440) {
+    return false;
+  }
+  NvsLock lock;
+  ensureOpen();
+  bool any = false;
+  for (int d = 0; d < 7; ++d) {
+    uint8_t* day = dst + d * 1440;
+    if (d > 1) {
+      memset(day, 0, 1440);
+      continue;
+    }
+    const char* key = weekCopKey(d);
+    if (!s_prefs.isKey(key)) {
+      memset(day, 0, 1440);
+      continue;
+    }
+    const size_t want = 1440;
+    if (s_prefs.getBytesLength(key) != want) {
+      memset(day, 0, want);
+      continue;
+    }
+    if (s_prefs.getBytes(key, day, want) == want) {
+      any = true;
+    } else {
+      memset(day, 0, want);
+    }
+  }
+  return any;
+}
+
+void storageSaveEnergyWeekCopDay(int dayIndex, const uint8_t* daySamples) {
+  if (!daySamples || dayIndex < 0 || dayIndex > 6) {
+    return;
+  }
+  if (dayIndex > 1) {
+    return;
+  }
+  NvsLock lock;
+  ensureOpen();
+  (void)putEnergyCopDay(dayIndex, daySamples);
+}
+
 void storagePruneEnergyWeekPowerOldDays(void) {
   NvsLock lock;
   ensureOpen();
@@ -1020,5 +1086,7 @@ void storageClearEnergyHistory(void) {
   for (int d = 0; d < 7; ++d) {
     s_prefs.remove(weekPowerKey(d));
   }
+  s_prefs.remove(kKeyEnCop0);
+  s_prefs.remove(kKeyEnCop1);
   APP_SLOG_LN("[NVS] energy history cleared");
 }

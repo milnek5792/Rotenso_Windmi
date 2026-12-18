@@ -1,4 +1,4 @@
-// climate_comp_stats.cpp — start kompresoru = potvrzený OFF→ON (ne flicker Hz)
+// climate_comp_stats.cpp — start kompresoru z filtrované Modbus frekvence
 #include "climate_comp_stats.h"
 
 #include "bus_lg_model.h"
@@ -10,28 +10,31 @@
 namespace {
 
 constexpr uint32_t kHourMs = 60u * 60u * 1000u;
+
+/** EMA: pomalé stažení při výpadku jednoho pollu (Hz→0). */
+constexpr float kEmaAlpha = 0.25f;
+/** Schmitt: náběh / odpad (Hz). */
+constexpr float kOnHz = 8.0f;
+constexpr float kOffHz = 2.0f;
 /**
- * Potvrzení vypnutí: Hz==0 musí vydržet tak dlouho, aby to nebyl glitch
- * během běhu / odmrazování. Graf spotřeby je 5 min — krátké díry tam
- * stejně neuvidíš jako samostatný start.
+ * Po potvrzeném OFF musí uplynout tolik, než další ON = nový start.
+ * Kratší díry v Hz (EMA + Schmitt) se nepočítají.
  */
-constexpr uint32_t kOffConfirmMs = 120000u;  // 2 min
-/** Potvrzení běhu: krátký spike Hz nepočítat. */
-constexpr uint32_t kOnConfirmMs = 30000u;  // 30 s
-/** Minimální frekvence „běží“ (×10) — pod tím šum / idle. */
-constexpr int16_t kMinHzX10 = 50;  // 5,0 Hz
+constexpr uint32_t kMinOffBeforeStartMs = 30u * 1000u;
+/** ON musí vydržet, než započteme start (odfiltruje spike). */
+constexpr uint32_t kOnConfirmMs = 30u * 1000u;
 constexpr int kHourRing = 64;
 
-enum class CompPhase : uint8_t {
-  Unknown = 0,
-  Off,
-  On,
-};
+enum class Phase : uint8_t { Unknown = 0, Off, On };
 
-CompPhase s_phase = CompPhase::Unknown;
-uint32_t s_rawChangeMs = 0;
-bool s_rawOn = false;
-bool s_haveRaw = false;
+Phase s_phase = Phase::Unknown;
+float s_filtHz = 0.0f;
+bool s_haveFilt = false;
+bool s_schmittOn = false;
+
+uint32_t s_offSinceMs = 0;
+uint32_t s_onSinceMs = 0;
+bool s_pendingStart = false;
 
 uint16_t s_dayCount = 0;
 int32_t s_dayYmd = 0;
@@ -84,66 +87,101 @@ void recordStart(uint32_t nowMs) {
   }
 }
 
-/**
- * Raw běh z live snapu.
- * Při neplatném/výpadku snapu drž poslední raw — jinak MB glitch = falešné OFF.
- */
-bool readRawOn(bool* haveSample) {
+/** true = máme čerstvý vzorek Hz; false = drž filtr (výpadek MB / defrost). */
+bool readHzSample(float* outHz) {
+  if (!outHz) {
+    return false;
+  }
   WindmiLiveSnap live {};
   lgModelReadLiveSnap(&live);
   if (!live.valid) {
-    if (haveSample) {
-      *haveSample = false;
-    }
-    return s_rawOn;
+    return false;
   }
-  if (haveSample) {
-    *haveSample = true;
-  }
-  // Odmrazování: frekvence často kolísá / padá na 0 — nebrat jako cyklus topení.
+  // Během odmrazování frekvence skáče — nehnat filtr dolů.
   if (live.running_mode == (uint16_t)WINDMI_RUN_DEFROST) {
-    return s_rawOn;
+    return false;
   }
-  return live.comp_freq_x10 >= kMinHzX10;
+  float hz = (float)live.comp_freq_x10 * 0.1f;
+  if (hz < 0.0f) {
+    hz = 0.0f;
+  }
+  if (hz > 120.0f) {
+    hz = 120.0f;
+  }
+  *outHz = hz;
+  return true;
 }
 
 }  // namespace
 
 void climateCompStatsTick(void) {
   const uint32_t nowMs = millis();
-  bool haveSample = false;
-  const bool raw = readRawOn(&haveSample);
 
-  if (haveSample) {
-    if (!s_haveRaw) {
-      s_haveRaw = true;
-      s_rawOn = raw;
-      s_rawChangeMs = nowMs;
-      // Boot: přijmi stav bez započítání startu.
-      s_phase = raw ? CompPhase::On : CompPhase::Off;
-    } else if (raw != s_rawOn) {
-      s_rawOn = raw;
-      s_rawChangeMs = nowMs;
+  float rawHz = 0.0f;
+  if (readHzSample(&rawHz)) {
+    if (!s_haveFilt) {
+      s_filtHz = rawHz;
+      s_haveFilt = true;
+      s_schmittOn = (rawHz >= kOnHz);
+      s_phase = s_schmittOn ? Phase::On : Phase::Off;
+      s_offSinceMs = s_schmittOn ? 0 : nowMs;
+      s_onSinceMs = s_schmittOn ? nowMs : 0;
+      s_pendingStart = false;
+    } else {
+      s_filtHz += kEmaAlpha * (rawHz - s_filtHz);
     }
   }
 
-  if (s_phase == CompPhase::Unknown) {
+  if (!s_haveFilt) {
     pruneHour(nowMs);
     return;
   }
 
-  const uint32_t held = nowMs - s_rawChangeMs;
-
-  if (s_phase == CompPhase::On) {
-    // Vypnutí až po dlouhém potvrzeném Hz≈0 (ne krátký glitch).
-    if (!s_rawOn && held >= kOffConfirmMs) {
-      s_phase = CompPhase::Off;
+  // Schmitt na filtrované frekvenci
+  if (s_schmittOn) {
+    if (s_filtHz <= kOffHz) {
+      s_schmittOn = false;
     }
-  } else {  // Off
-    // Start až po potvrzeném běhu — filtruje spike.
-    if (s_rawOn && held >= kOnConfirmMs) {
-      recordStart(nowMs);
-      s_phase = CompPhase::On;
+  } else if (s_filtHz >= kOnHz) {
+    s_schmittOn = true;
+  }
+
+  if (s_phase == Phase::On) {
+    if (!s_schmittOn) {
+      s_phase = Phase::Off;
+      s_offSinceMs = nowMs;
+      s_pendingStart = false;
+      s_onSinceMs = 0;
+    }
+  } else {  // Off / Unknown→Off
+    if (s_phase == Phase::Unknown) {
+      s_phase = Phase::Off;
+      if (s_offSinceMs == 0) {
+        s_offSinceMs = nowMs;
+      }
+    }
+    if (s_schmittOn) {
+      if (!s_pendingStart) {
+        const bool longEnoughOff =
+            (s_offSinceMs == 0) ||
+            ((nowMs - s_offSinceMs) >= kMinOffBeforeStartMs);
+        if (longEnoughOff) {
+          s_pendingStart = true;
+          s_onSinceMs = nowMs;
+        } else {
+          // Krátké „off“ — návrat do běhu bez nového startu.
+          s_phase = Phase::On;
+          s_pendingStart = false;
+          s_onSinceMs = 0;
+        }
+      } else if ((nowMs - s_onSinceMs) >= kOnConfirmMs) {
+        recordStart(nowMs);
+        s_phase = Phase::On;
+        s_pendingStart = false;
+      }
+    } else {
+      s_pendingStart = false;
+      s_onSinceMs = 0;
     }
   }
 

@@ -4,6 +4,7 @@
 #include "app_cmd.h"
 #include "bus_rotenso_config.h"
 #include "climate_comp_stats.h"
+#include "climate_cop.h"
 #include "climate_scheduler.h"
 #include "src/bus/bus_rotenso_modbus.h"
 #include "src/bus_lg_model.h"
@@ -704,6 +705,11 @@ void uiHpConfigTick(void) {
     snprintf(alarmLine, sizeof(alarmLine), "Alarm: (nečteno)");
   }
 
+  float cop = 0.f;
+  float heatKw = 0.f;
+  const bool copOk = climateCopCurrent(&cop);
+  const bool heatOk = climateCopHeatKw(&heatKw);
+
   snprintf(
       liveBuf, sizeof(liveBuf),
       "Režim: %s (%u)\n"
@@ -712,6 +718,7 @@ void uiHpConfigTick(void) {
       "Starty: %u / h   %u / den\n"
       "Čerpadlo: %s%u\n"
       "Průtok: %s%.2f m³/h\n"
+      "Q/COP: %s%.1f kW / %s%.1f\n"
       "IBH1: %s\n"
       "Quiet: %s\n"
       "%s\n"
@@ -729,6 +736,8 @@ void uiHpConfigTick(void) {
       (unsigned)climateCompStartsToday(),
       live.valid ? "" : "- ", live.valid ? (unsigned)live.pump_speed : 0u,
       live.valid ? "" : "- ", live.valid ? (double)flow : 0.0,
+      heatOk ? "" : "- ", heatOk ? (double)heatKw : 0.0,
+      copOk ? "" : "- ", copOk ? (double)cop : 0.0,
       live.load_ok ? (ibh ? "ON" : "OFF") : "-",
       live.valid ? (live.quiet_night ? "ano" : "ne") : "-",
       alarmLine,

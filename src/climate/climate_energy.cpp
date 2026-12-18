@@ -2,6 +2,7 @@
 #include "climate_energy.h"
 
 #include "app_serial_trace.h"
+#include "climate_cop.h"
 #include "net_ota.h"
 #include "net_wifi_mgr.h"
 #include "storage_config_nvs.h"
@@ -43,13 +44,21 @@ struct EnergyMeta {
   int32_t last_ymd;
   int32_t last_month;
   int32_t last_cal_year;
+  /** v3+: tepelná energie [kWh] pro SCOP (Q z COP × příkon). */
+  float day_heat_kwh[ENERGY_WEEK_DAYS];
+  float season_month_heat_kwh[ENERGY_SEASON_MONTHS];
+  float year_heat_kwh[ENERGY_YEAR_SLOTS];
+  /** El. energie jen od začátku COP trackingu (ne staré kWh před FW). */
+  float day_cop_el_kwh[ENERGY_WEEK_DAYS];
+  float season_month_cop_el_kwh[ENERGY_SEASON_MONTHS];
 };
 
 constexpr uint32_t kMetaMagic = 0x454E5231u;  // ENR1
-/** Layout pevný — neměnit velikost (NVS exact/compat load). */
-constexpr uint16_t kMetaVersion = 2;
+/** v2 = původní kWh; v3 = + heat pro COP. Load umí menší blob (zbytek 0). */
+constexpr uint16_t kMetaVersion = 3;
 
 uint16_t* s_weekPower = nullptr;  // 7 * 1440 (W + ENERGY_PWR_AUX_BIT)
+uint8_t* s_weekCop = nullptr;     // 7 * 1440 (COP ×10; 0 = neplatné)
 EnergyMeta s_meta{};
 /** RAM-only: kolik z day_kwh[0] už je v season_month (ne do NVS — měnilo by size). */
 float s_day0AppliedSeasonKwh = 0.0f;
@@ -70,6 +79,7 @@ bool s_powerDirty = false;
 bool s_weekFullDirty = false;
 int s_weekSaveDay = 0;
 bool s_prunedOldWeekDays = false;
+int s_copLatchMinute = -1;
 
 int ymdFromTm(const struct tm& t) {
   return (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
@@ -123,6 +133,26 @@ float sumSeasonMonthsKwh(void) {
   return sum;
 }
 
+float sumSeasonMonthsHeatKwh(void) {
+  float sum = 0.0f;
+  for (int i = 0; i < ENERGY_SEASON_MONTHS; ++i) {
+    sum += s_meta.season_month_heat_kwh[i];
+  }
+  return sum;
+}
+
+bool copFromHeatAndEl(float heatKwh, float elKwh, float* outCop) {
+  if (!outCop || !(elKwh > 0.05f) || !(heatKwh > 0.01f)) {
+    return false;
+  }
+  const float cop = heatKwh / elKwh;
+  if (!(cop >= 0.3f) || !(cop <= 12.0f)) {
+    return false;
+  }
+  *outCop = cop;
+  return true;
+}
+
 void markMetaDirty() {
   s_metaDirty = true;
 }
@@ -141,12 +171,16 @@ void ensureYearSlot(int seasonYear) {
     if (s_meta.year_id[i] == seasonYear) {
       const int id = s_meta.year_id[i];
       const float kwh = s_meta.year_kwh[i];
+      const float heat = s_meta.year_heat_kwh[i];
       memmove(&s_meta.year_id[1], &s_meta.year_id[0],
               (size_t)i * sizeof(int32_t));
       memmove(&s_meta.year_kwh[1], &s_meta.year_kwh[0],
               (size_t)i * sizeof(float));
+      memmove(&s_meta.year_heat_kwh[1], &s_meta.year_heat_kwh[0],
+              (size_t)i * sizeof(float));
       s_meta.year_id[0] = id;
       s_meta.year_kwh[0] = kwh;
+      s_meta.year_heat_kwh[0] = heat;
       markMetaDirty();
       return;
     }
@@ -156,8 +190,11 @@ void ensureYearSlot(int seasonYear) {
           (ENERGY_YEAR_SLOTS - 1) * sizeof(int32_t));
   memmove(&s_meta.year_kwh[1], &s_meta.year_kwh[0],
           (ENERGY_YEAR_SLOTS - 1) * sizeof(float));
+  memmove(&s_meta.year_heat_kwh[1], &s_meta.year_heat_kwh[0],
+          (ENERGY_YEAR_SLOTS - 1) * sizeof(float));
   s_meta.year_id[0] = seasonYear;
   s_meta.year_kwh[0] = 0.0f;
+  s_meta.year_heat_kwh[0] = 0.0f;
   markMetaDirty();
 }
 
@@ -174,9 +211,12 @@ void ensureSeason(int seasonYear) {
     // Uzavři starou sezónu v archivu (součet měsíců → slot 0), pak nový slot.
     if (s_meta.year_id[0] == prev) {
       s_meta.year_kwh[0] = sumSeasonMonthsKwh();
+      s_meta.year_heat_kwh[0] = sumSeasonMonthsHeatKwh();
     }
     for (int i = 0; i < ENERGY_SEASON_MONTHS; ++i) {
       s_meta.season_month_kwh[i] = 0.0f;
+      s_meta.season_month_heat_kwh[i] = 0.0f;
+      s_meta.season_month_cop_el_kwh[i] = 0.0f;
     }
   }
   s_meta.season_year = seasonYear;
@@ -184,6 +224,7 @@ void ensureSeason(int seasonYear) {
   if (prev == 0 && s_meta.year_id[0] == seasonYear) {
     // První přiřazení po loadu — měsíce z NVS nech, slot sezóny sjednoť.
     s_meta.year_kwh[0] = sumSeasonMonthsKwh();
+    s_meta.year_heat_kwh[0] = sumSeasonMonthsHeatKwh();
   }
   markMetaDirty();
   s_histGen++;
@@ -195,9 +236,13 @@ void syncCurrentSeasonArchiveSlot() {
   }
   ensureYearSlot(static_cast<int>(s_meta.season_year));
   const float sum = sumSeasonMonthsKwh();
+  const float heat = sumSeasonMonthsHeatKwh();
   if (s_meta.year_id[0] == s_meta.season_year &&
-      (s_meta.year_kwh[0] + kWhEps < sum || s_meta.year_kwh[0] > sum + kWhEps)) {
+      (s_meta.year_kwh[0] + kWhEps < sum || s_meta.year_kwh[0] > sum + kWhEps ||
+       s_meta.year_heat_kwh[0] + kWhEps < heat ||
+       s_meta.year_heat_kwh[0] > heat + kWhEps)) {
     s_meta.year_kwh[0] = sum;
+    s_meta.year_heat_kwh[0] = heat;
     markMetaDirty();
   }
 }
@@ -217,6 +262,7 @@ void creditSeasonForYmd(int ymd, float deltaKwh) {
   ensureSeason(seasonYear);
   if (seasonIdx >= 0) {
     s_meta.season_month_kwh[seasonIdx] += deltaKwh;
+    s_meta.season_month_cop_el_kwh[seasonIdx] += deltaKwh;
     if (s_meta.year_id[0] == seasonYear) {
       s_meta.year_kwh[0] += deltaKwh;
     }
@@ -257,8 +303,10 @@ bool applyDeltaWithTm(float deltaKwh, const struct tm& t) {
   ensureSeason(seasonYear);
 
   s_meta.day_kwh[0] += deltaKwh;
+  s_meta.day_cop_el_kwh[0] += deltaKwh;
   if (seasonIdx >= 0) {
     s_meta.season_month_kwh[seasonIdx] += deltaKwh;
+    s_meta.season_month_cop_el_kwh[seasonIdx] += deltaKwh;
     s_day0AppliedSeasonKwh += deltaKwh;
   }
   // Archiv slot 0 = aktuální sezóna (průběžně)
@@ -287,10 +335,17 @@ void rollDayOne(int todayYmd) {
   memmove(&s_weekPower[ENERGY_MINUTES_PER_DAY], &s_weekPower[0],
           (ENERGY_WEEK_DAYS - 1) * ENERGY_MINUTES_PER_DAY * sizeof(uint16_t));
   memset(&s_weekPower[0], 0, ENERGY_MINUTES_PER_DAY * sizeof(uint16_t));
+  if (s_weekCop) {
+    memmove(&s_weekCop[ENERGY_MINUTES_PER_DAY], &s_weekCop[0],
+            (ENERGY_WEEK_DAYS - 1) * ENERGY_MINUTES_PER_DAY);
+    memset(&s_weekCop[0], 0, ENERGY_MINUTES_PER_DAY);
+  }
 
   for (int i = ENERGY_WEEK_DAYS - 1; i > 0; --i) {
     s_meta.day_ymd[i] = s_meta.day_ymd[i - 1];
     s_meta.day_kwh[i] = s_meta.day_kwh[i - 1];
+    s_meta.day_heat_kwh[i] = s_meta.day_heat_kwh[i - 1];
+    s_meta.day_cop_el_kwh[i] = s_meta.day_cop_el_kwh[i - 1];
   }
   if (prevYmd != 0) {
     s_meta.day_ymd[0] = ymdAddDays(prevYmd, 1);
@@ -298,8 +353,11 @@ void rollDayOne(int todayYmd) {
     s_meta.day_ymd[0] = todayYmd;
   }
   s_meta.day_kwh[0] = 0.0f;
+  s_meta.day_heat_kwh[0] = 0.0f;
+  s_meta.day_cop_el_kwh[0] = 0.0f;
   s_day0AppliedSeasonKwh = 0.0f;
   s_meta.last_ymd = s_meta.day_ymd[0];
+  s_copLatchMinute = -1;
   // Včerejšek hned do NVS (slot 1) — jinak při rebootu stačí zápis prázdného
   // en_pw0 a celý denní graf je pryč. Zbytek týdne doplní persist.
   s_powerDirty = true;
@@ -309,13 +367,18 @@ void rollDayOne(int todayYmd) {
   s_histGen++;
   if (!netOtaIsBusy() && s_weekPower) {
     storageSaveEnergyWeekPowerDay(1, &s_weekPower[ENERGY_MINUTES_PER_DAY]);
+    if (s_weekCop) {
+      storageSaveEnergyWeekCopDay(1, &s_weekCop[ENERGY_MINUTES_PER_DAY]);
+    }
   }
 }
 
 void syncDayToToday(int todayYmd) {
-  if (s_meta.day_ymd[0] == 0) {
+    if (s_meta.day_ymd[0] == 0) {
     s_meta.day_ymd[0] = todayYmd;
     s_meta.day_kwh[0] = 0.0f;
+    s_meta.day_heat_kwh[0] = 0.0f;
+    s_meta.day_cop_el_kwh[0] = 0.0f;
     s_day0AppliedSeasonKwh = 0.0f;
     s_meta.last_ymd = todayYmd;
     markMetaDirty();
@@ -336,6 +399,8 @@ void syncDayToToday(int todayYmd) {
     // Výpadek > 7 dní — starší sloty už odrolovány, dnešek nastav natvrdo.
     s_meta.day_ymd[0] = todayYmd;
     s_meta.day_kwh[0] = 0.0f;
+    s_meta.day_heat_kwh[0] = 0.0f;
+    s_meta.day_cop_el_kwh[0] = 0.0f;
     s_day0AppliedSeasonKwh = 0.0f;
     s_meta.last_ymd = todayYmd;
     s_powerDirty = true;
@@ -376,6 +441,9 @@ void persistIfNeeded(bool force) {
       // S meta i dnešní křivku — ať graf přežije reboot stejně jako kWh.
       if (s_powerDirty && s_weekPower && !s_weekFullDirty) {
         storageSaveEnergyWeekPowerDay(0, &s_weekPower[0]);
+        if (s_weekCop) {
+          storageSaveEnergyWeekCopDay(0, &s_weekCop[0]);
+        }
         s_powerDirty = false;
         s_lastPowerSaveMs = now;
       }
@@ -393,6 +461,9 @@ void persistIfNeeded(bool force) {
       }
       const int d = kOrder[idx];
       storageSaveEnergyWeekPowerDay(d, &s_weekPower[d * ENERGY_MINUTES_PER_DAY]);
+      if (s_weekCop) {
+        storageSaveEnergyWeekCopDay(d, &s_weekCop[d * ENERGY_MINUTES_PER_DAY]);
+      }
       s_weekSaveDay = idx + 1;
       s_lastPowerSaveMs = now;
       if (s_weekSaveDay >= kOrderN) {
@@ -402,6 +473,9 @@ void persistIfNeeded(bool force) {
       }
     } else {
       storageSaveEnergyWeekPowerDay(0, &s_weekPower[0]);
+      if (s_weekCop) {
+        storageSaveEnergyWeekCopDay(0, &s_weekCop[0]);
+      }
       s_powerDirty = false;
       s_lastPowerSaveMs = now;
     }
@@ -450,6 +524,64 @@ void tickDefrost(const struct tm* tOpt) {
   }
 }
 
+void applyHeatKwh(float heatKwh, const struct tm* tOpt) {
+  if (!(heatKwh > 0.00005f)) {
+    return;
+  }
+  s_meta.day_heat_kwh[0] += heatKwh;
+  if (tOpt) {
+    const int month = tOpt->tm_mon + 1;
+    const int year = tOpt->tm_year + 1900;
+    const int seasonYear = climateEnergySeasonYear(year, month);
+    const int seasonIdx = climateEnergySeasonMonthIndex(month);
+    ensureSeason(seasonYear);
+    if (seasonIdx >= 0) {
+      s_meta.season_month_heat_kwh[seasonIdx] += heatKwh;
+    }
+    if (s_meta.year_id[0] == seasonYear) {
+      s_meta.year_heat_kwh[0] += heatKwh;
+    }
+  }
+  markMetaDirty();
+  s_histGen++;
+}
+
+/** Stejná minuta jako příkon: zapiš aktuální COP a přičti Q do heat. */
+void tickCopHistory(const struct tm* tOpt) {
+  if (!tOpt) {
+    return;
+  }
+  const int minuteOfDay = tOpt->tm_hour * 60 + tOpt->tm_min;
+  if (minuteOfDay < 0 || minuteOfDay >= ENERGY_MINUTES_PER_DAY) {
+    return;
+  }
+  if (minuteOfDay == s_copLatchMinute) {
+    return;
+  }
+  s_copLatchMinute = minuteOfDay;
+  syncDayToToday(ymdFromTm(*tOpt));
+
+  uint8_t stored = 0;
+  float cop = 0.0f;
+  if (climateCopCurrent(&cop)) {
+    int tenths = (int)lroundf(cop * 10.0f);
+    if (tenths < 3) {
+      tenths = 3;
+    }
+    if (tenths > 120) {
+      tenths = 120;
+    }
+    stored = (uint8_t)tenths;
+    const float heatKwh = cop * ((float)climateEnergyPowerW() / 1000.0f) / 60.0f;
+    applyHeatKwh(heatKwh, tOpt);
+  }
+  if (s_weekCop) {
+    s_weekCop[minuteOfDay] = stored;
+    s_powerDirty = true;
+    s_histGen++;
+  }
+}
+
 void tickAuxHeat(const struct tm* tOpt) {
   const bool on =
       lgMaCerstoA0(5000) && lgJeElTopeni(lgModelA0Bajt(2, 0));
@@ -492,6 +624,7 @@ void tickAuxHeat(const struct tm* tOpt) {
         applyDeltaFromYmd(dKwh, static_cast<int>(s_meta.last_ymd));
       } else {
         s_meta.day_kwh[0] += dKwh;
+        s_meta.day_cop_el_kwh[0] += dKwh;
         markMetaDirty();
         s_histGen++;
       }
@@ -532,9 +665,13 @@ void climateEnergyClearHistory(void) {
   s_auxLatchMinute = -1;
   s_defrostOn = false;
   s_defrostLatchMinute = -1;
+  s_copLatchMinute = -1;
   if (s_weekPower) {
     memset(s_weekPower, 0,
            ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY * sizeof(uint16_t));
+  }
+  if (s_weekCop) {
+    memset(s_weekCop, 0, ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY);
   }
   // Jen remove + malé meta — ne přepisovat 7× denní buffer (zasekává flash/OTA).
   storageClearEnergyHistory();
@@ -556,6 +693,12 @@ void climateEnergyInit(void) {
     if (!s_weekPower) {
       s_weekPower = (uint16_t*)calloc(ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY,
                                       sizeof(uint16_t));
+    }
+  }
+  if (!s_weekCop) {
+    s_weekCop = (uint8_t*)ps_calloc(ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY, 1);
+    if (!s_weekCop) {
+      s_weekCop = (uint8_t*)calloc(ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY, 1);
     }
   }
   memset(&s_meta, 0, sizeof(s_meta));
@@ -611,6 +754,10 @@ void climateEnergyInit(void) {
       }
     }
   }
+  if (s_weekCop) {
+    (void)storageLoadEnergyWeekCop(s_weekCop,
+                                   ENERGY_WEEK_DAYS * ENERGY_MINUTES_PER_DAY);
+  }
   s_histGen++;
   APP_SLOG(
       "[ENERGY] init meta=%d e_prev=%lu Wh season=%ld week_nz=%lu day0_nz=%lu\n",
@@ -642,6 +789,7 @@ void climateEnergyTick(void) {
   }
   tickAuxHeat(haveTime ? &t : nullptr);
   tickDefrost(haveTime ? &t : nullptr);
+  tickCopHistory(haveTime ? &t : nullptr);
   persistIfNeeded(false);
 }
 
@@ -709,6 +857,7 @@ void climateEnergyOnSample(uint16_t avgPowerW, float energyKwh, bool energyReset
         applyDeltaFromYmd(deltaKwh, static_cast<int>(s_meta.last_ymd));
       } else {
         s_meta.day_kwh[0] += deltaKwh;
+        s_meta.day_cop_el_kwh[0] += deltaKwh;
         markMetaDirty();
         s_histGen++;
       }
@@ -784,6 +933,45 @@ bool climateEnergyDayPowerGet(int dayOffset, const uint16_t** outSamples,
     *outYmd = (int)s_meta.day_ymd[dayOffset];
   }
   return true;
+}
+
+bool climateEnergyDayCopGet(int dayOffset, const uint8_t** outSamples) {
+  if (dayOffset < 0 || dayOffset >= ENERGY_WEEK_DAYS || !s_weekCop) {
+    return false;
+  }
+  if (outSamples) {
+    *outSamples = &s_weekCop[dayOffset * ENERGY_MINUTES_PER_DAY];
+  }
+  return true;
+}
+
+bool climateEnergyDayCop(int dayOffset, float* outCop) {
+  if (dayOffset < 0 || dayOffset >= ENERGY_WEEK_DAYS) {
+    return false;
+  }
+  return copFromHeatAndEl(s_meta.day_heat_kwh[dayOffset],
+                          s_meta.day_cop_el_kwh[dayOffset], outCop);
+}
+
+bool climateEnergyMonthCop(float* outCop) {
+  struct tm t{};
+  if (!localNow(&t)) {
+    return false;
+  }
+  const int idx = climateEnergySeasonMonthIndex(t.tm_mon + 1);
+  if (idx < 0) {
+    return false;
+  }
+  return copFromHeatAndEl(s_meta.season_month_heat_kwh[idx],
+                          s_meta.season_month_cop_el_kwh[idx], outCop);
+}
+
+bool climateEnergySeasonCop(float* outCop) {
+  float el = 0.0f;
+  for (int i = 0; i < ENERGY_SEASON_MONTHS; ++i) {
+    el += s_meta.season_month_cop_el_kwh[i];
+  }
+  return copFromHeatAndEl(sumSeasonMonthsHeatKwh(), el, outCop);
 }
 
 uint32_t climateEnergyHistoryGen(void) { return s_histGen; }

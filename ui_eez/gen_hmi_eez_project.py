@@ -169,10 +169,11 @@ def indicator_row(y, sig, text, name_prefix, color_on=0x30D158):
     ]
 
 def telemetry_cell(x, label_text, var_expr, name, value_color="#ffffff", preview="--"):
-    w = 256
+    # 5 buněk × 204 px před MENU (x=1024)
+    w = 204
     items = [
         label(
-            x + 25,
+            x + 20,
             620,
             label_text,
             name=f"lbl_{name}_title",
@@ -182,7 +183,7 @@ def telemetry_cell(x, label_text, var_expr, name, value_color="#ffffff", preview
             align="LEFT",
         ),
         label(
-            x + 25,
+            x + 20,
             645,
             var_expr,
             name=f"lbl_{name}_value",
@@ -203,6 +204,7 @@ def build_variables():
         ("teplota_vnitrni", "float", "-1000", "Pokojova teplota BLE"),
         ("teplota_venkovni", "float", "-1000", "Venkovni teplota"),
         ("teplota_spad", "float", "0", "Delta T"),
+        ("cop", "float", "0", "Aktualni COP"),
         ("rezim", "integer", "1", "0=Auto 1=Vystupni teplota"),
         ("stav_tc", "integer", "0", "0=Vyp 1=Cekam 2=Prestart 3=Beh"),
         ("sig_chod", "boolean", "0", "T/C provoz"),
@@ -582,18 +584,21 @@ def build_screen_children():
         children.extend(indicator_row(y, sig, text, name, color))
         y += 42
 
-    # Bottom telemetry
+    # Bottom telemetry (5 × 204 px + MENU)
     children.extend(
-        telemetry_cell(0, "Vnitrni teplota", "teplota_vnitrni", "vnitrni", "#ffffff", "21.2")
+        telemetry_cell(0, "Vnitrni", "teplota_vnitrni", "vnitrni", "#ffffff", "21.2")
     )
     children.extend(
-        telemetry_cell(256, "Venkovni teplota", "teplota_venkovni", "venkovni", "#64d2ff", "4.5")
+        telemetry_cell(204, "Venkovni", "teplota_venkovni", "venkovni", "#64d2ff", "4.5")
     )
     children.extend(
-        telemetry_cell(512, "Vstupni voda", "teplota_vody_vstup", "vstup", "#ffffff", "38.5")
+        telemetry_cell(408, "Vstupni voda", "teplota_vody_vstup", "vstup", "#ffffff", "38.5")
     )
     children.extend(
-        telemetry_cell(768, "Vystupni voda", "teplota_vody_vystup", "vystup", "#ff9f0a", "44.2")
+        telemetry_cell(612, "Vystupni voda", "teplota_vody_vystup", "vystup", "#ff9f0a", "44.2")
+    )
+    children.extend(
+        telemetry_cell(816, "COP", "cop", "cop", "#30d158", "3.2")
     )
     children.append(
         button(

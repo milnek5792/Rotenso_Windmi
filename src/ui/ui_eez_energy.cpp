@@ -27,6 +27,7 @@ constexpr uint32_t kColOrange = 0xFF9F0Au;
 constexpr uint32_t kColGreen = 0x30D158u;
 constexpr uint32_t kColRed = 0xFF453Au;
 constexpr uint32_t kColPurple = 0x5856D6u;
+constexpr uint32_t kColCop = 0xFFD60Au;
 constexpr uint32_t kColUtlum = 0xC47A12u;
 constexpr uint32_t kColVyp = 0x8B3A3Au;
 constexpr uint32_t kColVypBright = 0xFF453Au;
@@ -38,6 +39,7 @@ constexpr int kGap = 8;
 constexpr int kBtnH = 44;
 constexpr int kPad = 8;
 constexpr int kYAxisW = 52;
+constexpr int kCopAxisW = 40;
 constexpr int kHourH = 22;
 constexpr int kUtlumStripH = 12;
 constexpr int kChartPoints = 288;  // 5min za den
@@ -53,6 +55,7 @@ uint32_t s_lastGen = 0;
 
 lv_obj_t* s_lblHour[24] = {};
 lv_obj_t* s_lblYTick[kYTicks] = {};
+lv_obj_t* s_lblCopTick[kYTicks] = {};
 lv_obj_t* s_lblMonthVal[ENERGY_SEASON_MONTHS] = {};
 lv_obj_t* s_lblMonthName[ENERGY_SEASON_MONTHS] = {};
 lv_obj_t* s_utlumStrip = nullptr;
@@ -323,6 +326,13 @@ void syncPlotGeometry(int* plotX, int* plotW, int* plotY, int* plotH) {
     lv_obj_set_pos(energyObj.band_layer, *plotX, *plotY);
     lv_obj_set_size(energyObj.band_layer, *plotW, *plotH);
   }
+  if (energyObj.chart_cop) {
+    lv_obj_set_style_pad_all(energyObj.chart_cop, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(energyObj.chart_cop, 0,
+                                  LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_pos(energyObj.chart_cop, *plotX, *plotY);
+    lv_obj_set_size(energyObj.chart_cop, *plotW, *plotH);
+  }
   if (s_utlumStrip) {
     const int stripY = *plotY + *plotH + 2 + kHourH - 2;
     lv_obj_set_pos(s_utlumStrip, *plotX, stripY);
@@ -410,6 +420,55 @@ void refreshYTicks(int32_t maxTenthKw) {
   }
 }
 
+void refreshCopTicks(int32_t maxTenths) {
+  if (maxTenths < 40) {
+    maxTenths = 40;
+  }
+  if (!energyObj.chart_cop) {
+    return;
+  }
+  lv_obj_t* chart = energyObj.chart_cop;
+  const int32_t border = lv_obj_get_style_border_width(chart, LV_PART_MAIN);
+  const int32_t padTop =
+      lv_obj_get_style_pad_top(chart, LV_PART_MAIN) + border;
+  const int32_t h = lv_obj_get_content_height(chart);
+  const int chartBaseY = (int)lv_obj_get_y(chart) + (int)padTop;
+  const int labelH = (int)lv_font_get_line_height(kFontHour);
+
+  for (int i = 0; i < kYTicks; ++i) {
+    if (!s_lblCopTick[i]) {
+      continue;
+    }
+    const int32_t tenth = maxTenths * (kYTicks - 1 - i) / (kYTicks - 1);
+    char buf[16];
+    if ((tenth % 10) == 0) {
+      snprintf(buf, sizeof(buf), "%ld", (long)(tenth / 10));
+    } else {
+      snprintf(buf, sizeof(buf), "%ld.%ld", (long)(tenth / 10),
+               (long)(tenth % 10));
+    }
+    setLabelIfChanged(s_lblCopTick[i], buf);
+    int yLine = chartBaseY;
+    if (maxTenths > 0 && h > 0) {
+      const int32_t yTmp = (int32_t)(((int64_t)tenth * h) / maxTenths);
+      yLine = chartBaseY + (int)(h - yTmp);
+    }
+    lv_obj_set_y(s_lblCopTick[i], yLine - labelH / 2);
+  }
+}
+
+int32_t niceMaxCopTenths(int32_t maxTenths) {
+  // 4.0 / 6.0 / 8.0 / 10.0 / 12.0
+  if (maxTenths < 40) {
+    return 40;
+  }
+  int32_t n = ((maxTenths + 19) / 20) * 20;
+  if (n > 120) {
+    n = 120;
+  }
+  return n;
+}
+
 /** Příkon pro graf: PZEM W + 3 kW při el. topení (jako souhrn). */
 uint16_t sampleDisplayWatts(uint16_t raw) {
   uint32_t w = climateEnergySampleWatts(raw);
@@ -472,9 +531,15 @@ void refreshDayKwhLabels(float dayKwh, int ymd) {
   formatDayDate(dayBuf, sizeof(dayBuf), ymd);
   setLabelIfChanged(energyObj.lbl_day, dayBuf);
 
-  char kwhBuf[48];
+  char kwhBuf[64];
   // Bez prefixu „Den:“ — datum je vedle; ať se nesplete s měsícem ani s „Dnes“ nahoře.
-  snprintf(kwhBuf, sizeof(kwhBuf), "%.2f kWh", (double)dayKwh);
+  float dayCop = 0.0f;
+  if (climateEnergyDayCop(s_dayOffset, &dayCop)) {
+    snprintf(kwhBuf, sizeof(kwhBuf), "%.2f kWh  COP %.1f", (double)dayKwh,
+             (double)dayCop);
+  } else {
+    snprintf(kwhBuf, sizeof(kwhBuf), "%.2f kWh", (double)dayKwh);
+  }
   setLabelIfChanged(energyObj.lbl_day_kwh, kwhBuf);
 }
 
@@ -552,6 +617,38 @@ void refreshPowerChart() {
     }
   }
   lv_chart_refresh(energyObj.chart_power);
+
+  if (energyObj.chart_cop && energyObj.ser_cop) {
+    const uint8_t* copSamples = nullptr;
+    int32_t maxCopTenths = 0;
+    (void)climateEnergyDayCopGet(s_dayOffset, &copSamples);
+    for (int i = 0; i < kChartPoints; ++i) {
+      int32_t pointCop = LV_CHART_POINT_NONE;
+      if (copSamples) {
+        uint32_t sum = 0;
+        uint32_t n = 0;
+        for (int j = 0; j < step; ++j) {
+          const uint8_t c = copSamples[i * step + j];
+          if (c > 0) {
+            sum += c;
+            ++n;
+          }
+        }
+        if (n > 0) {
+          pointCop = (int32_t)((sum + n / 2) / n);
+          if (pointCop > maxCopTenths) {
+            maxCopTenths = pointCop;
+          }
+        }
+      }
+      lv_chart_set_value_by_id(energyObj.chart_cop, energyObj.ser_cop, i, pointCop);
+    }
+    const int32_t copMax = niceMaxCopTenths(maxCopTenths);
+    lv_chart_set_range(energyObj.chart_cop, LV_CHART_AXIS_PRIMARY_Y, 0, copMax);
+    refreshCopTicks(copMax);
+    lv_chart_refresh(energyObj.chart_cop);
+    lv_obj_move_foreground(energyObj.chart_cop);
+  }
 
   refreshDayKwhLabels(dayKwh, ymd);
 
@@ -689,8 +786,19 @@ void refreshMonthChart() {
   layoutMonthLabels(chartY + 2);
 }
 
+void fmtCopOrDash(char* buf, size_t bufLen, bool ok, float cop) {
+  if (!buf || bufLen == 0) {
+    return;
+  }
+  if (ok) {
+    snprintf(buf, bufLen, "%.1f", (double)cop);
+  } else {
+    snprintf(buf, bufLen, "-");
+  }
+}
+
 void refreshSummaryAndYears() {
-  char buf[200];
+  char buf[280];
   const char* monLbl = climateEnergySeasonMonthLabel();
   const float monKwh = climateEnergyMonthKwh();
   const int seasonY = climateEnergyCurrentSeasonYear();
@@ -709,18 +817,32 @@ void refreshSummaryAndYears() {
   char dayDate[32];
   formatDayDate(dayDate, sizeof(dayDate), dayYmd);
 
+  float dayCop = 0.0f;
+  float monCop = 0.0f;
+  float seasonCop = 0.0f;
+  const bool dayCopOk = climateEnergyDayCop(s_dayOffset, &dayCop);
+  const bool monCopOk = climateEnergyMonthCop(&monCop);
+  const bool seasonCopOk = climateEnergySeasonCop(&seasonCop);
+  char dayCopTxt[8];
+  char monCopTxt[8];
+  char seasonCopTxt[8];
+  fmtCopOrDash(dayCopTxt, sizeof(dayCopTxt), dayCopOk, dayCop);
+  fmtCopOrDash(monCopTxt, sizeof(monCopTxt), monCopOk, monCop);
+  fmtCopOrDash(seasonCopTxt, sizeof(seasonCopTxt), seasonCopOk, seasonCop);
+
   if (climateEnergyIsOk() || climateEnergyAuxHeatOn()) {
     snprintf(buf, sizeof(buf),
-             "Příkon %u W   %s: %.2f kWh   Měsíc %s: %.1f kWh   Sezóna %s: "
-             "%.1f kWh",
-             (unsigned)climateEnergyPowerW(), dayDate, (double)dayKwh, monLbl,
-             (double)monKwh, seasonSpan, (double)seasonKwh);
+             "Příkon %u W   %s: %.2f kWh COP %s   Měsíc %s: %.1f kWh COP %s   "
+             "Sezóna %s: %.1f kWh COP %s",
+             (unsigned)climateEnergyPowerW(), dayDate, (double)dayKwh, dayCopTxt,
+             monLbl, (double)monKwh, monCopTxt, seasonSpan, (double)seasonKwh,
+             seasonCopTxt);
   } else {
     snprintf(buf, sizeof(buf),
-             "Příkon - W   %s: %.2f kWh   Měsíc %s: %.1f kWh   Sezóna %s: "
-             "%.1f kWh",
-             dayDate, (double)dayKwh, monLbl, (double)monKwh, seasonSpan,
-             (double)seasonKwh);
+             "Příkon - W   %s: %.2f kWh COP %s   Měsíc %s: %.1f kWh COP %s   "
+             "Sezóna %s: %.1f kWh COP %s",
+             dayDate, (double)dayKwh, dayCopTxt, monLbl, (double)monKwh,
+             monCopTxt, seasonSpan, (double)seasonKwh, seasonCopTxt);
   }
   setLabelIfChanged(energyObj.lbl_summary, buf);
   refreshDayKwhLabels(dayKwh, dayYmd);
@@ -755,6 +877,7 @@ void uiEnergyCreate(void) {
   memset(&energyObj, 0, sizeof(energyObj));
   memset(s_lblHour, 0, sizeof(s_lblHour));
   memset(s_lblYTick, 0, sizeof(s_lblYTick));
+  memset(s_lblCopTick, 0, sizeof(s_lblCopTick));
   memset(s_lblMonthVal, 0, sizeof(s_lblMonthVal));
   memset(s_lblMonthName, 0, sizeof(s_lblMonthName));
 
@@ -793,7 +916,7 @@ void uiEnergyCreate(void) {
   energyObj.lbl_day =
       makeLabel(s_powerPanel, kPad + 140, kPad + 6, 220, "Dnes", kColText);
   energyObj.lbl_day_kwh =
-      makeLabel(s_powerPanel, fullW - 280, kPad + 6, 260, "— kWh", kColOrange);
+      makeLabel(s_powerPanel, fullW - 420, kPad + 6, 400, "— kWh", kColOrange);
 
   // kW nad osou Y — nesmí překrývat popisky stupnice
   const int chartY = kPad + 56;
@@ -803,9 +926,16 @@ void uiEnergyCreate(void) {
                              LV_PART_MAIN | LV_STATE_DEFAULT);
   lv_obj_set_style_text_align(energyObj.lbl_y_unit, LV_TEXT_ALIGN_RIGHT,
                               LV_PART_MAIN | LV_STATE_DEFAULT);
+  energyObj.lbl_y_cop_unit =
+      makeLabel(s_powerPanel, fullW - kPad - kCopAxisW, chartY - 20, kCopAxisW - 4,
+                "COP", kColCop);
+  lv_obj_set_style_text_font(energyObj.lbl_y_cop_unit, kFontHour,
+                             LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_set_style_text_align(energyObj.lbl_y_cop_unit, LV_TEXT_ALIGN_LEFT,
+                              LV_PART_MAIN | LV_STATE_DEFAULT);
 
   const int chartInnerH = powerH - chartY - kPad - kHourH - kUtlumStripH - 4;
-  const int chartInnerW = fullW - 2 * kPad - kYAxisW;
+  const int chartInnerW = fullW - 2 * kPad - kYAxisW - kCopAxisW;
   const int chartX = kPad + kYAxisW;
 
   for (int i = 0; i < kYTicks; ++i) {
@@ -814,6 +944,12 @@ void uiEnergyCreate(void) {
     lv_obj_set_style_text_font(s_lblYTick[i], kFontHour,
                                LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_align(s_lblYTick[i], LV_TEXT_ALIGN_RIGHT,
+                                LV_PART_MAIN | LV_STATE_DEFAULT);
+    s_lblCopTick[i] = makeLabel(s_powerPanel, chartX + chartInnerW + 2, chartY,
+                                kCopAxisW - 4, "0", kColCop);
+    lv_obj_set_style_text_font(s_lblCopTick[i], kFontHour,
+                               LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(s_lblCopTick[i], LV_TEXT_ALIGN_LEFT,
                                 LV_PART_MAIN | LV_STATE_DEFAULT);
   }
 
@@ -862,6 +998,32 @@ void uiEnergyCreate(void) {
                              LV_CHART_POINT_NONE);
     lv_chart_set_value_by_id(energyObj.chart_power, energyObj.ser_aux, i, 0);
     lv_chart_set_value_by_id(energyObj.chart_power, energyObj.ser_defrost, i, 0);
+  }
+
+  energyObj.chart_cop = lv_chart_create(s_powerPanel);
+  lv_obj_set_pos(energyObj.chart_cop, chartX, chartY);
+  lv_obj_set_size(energyObj.chart_cop, chartInnerW, chartInnerH);
+  lv_obj_set_style_bg_opa(energyObj.chart_cop, LV_OPA_TRANSP,
+                          LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_set_style_pad_all(energyObj.chart_cop, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_set_style_border_width(energyObj.chart_cop, 0,
+                                LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_set_style_border_opa(energyObj.chart_cop, LV_OPA_TRANSP,
+                              LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_set_style_radius(energyObj.chart_cop, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+  lv_obj_remove_flag(energyObj.chart_cop, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(energyObj.chart_cop, LV_OBJ_FLAG_CLICKABLE);
+  lv_chart_set_type(energyObj.chart_cop, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(energyObj.chart_cop, kChartPoints);
+  lv_chart_set_range(energyObj.chart_cop, LV_CHART_AXIS_PRIMARY_Y, 0, 40);
+  lv_chart_set_div_line_count(energyObj.chart_cop, 0, 0);
+  lv_obj_set_style_line_width(energyObj.chart_cop, 2, LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(energyObj.chart_cop, LV_OPA_0, LV_PART_ITEMS);
+  energyObj.ser_cop = lv_chart_add_series(
+      energyObj.chart_cop, lv_color_hex(kColCop), LV_CHART_AXIS_PRIMARY_Y);
+  for (int i = 0; i < kChartPoints; ++i) {
+    lv_chart_set_value_by_id(energyObj.chart_cop, energyObj.ser_cop, i,
+                             LV_CHART_POINT_NONE);
   }
 
   const int hourY = chartY + chartInnerH + 2;

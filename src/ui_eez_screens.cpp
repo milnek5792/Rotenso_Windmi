@@ -138,9 +138,39 @@ static void centerTitleAboveValue(lv_obj_t *title, lv_obj_t *value, lv_coord_t g
     lv_obj_align_to(title, value, LV_ALIGN_OUT_TOP_MID, 0, -gap);
 }
 
-static void layoutWaterTempTitles(void) {
-    centerTitleAboveValue(objects.lbl_vstup_title, objects.lbl_vstup_value, 6);
-    centerTitleAboveValue(objects.lbl_vystup_title, objects.lbl_vystup_value, 6);
+/**
+ * Spodní telemetrie: 5 sloupců × 204 px před MENU.
+ * Popisek i číslo na střed sloupce (pevná šířka — bez měření textu).
+ */
+static void layoutBottomTelemetry(void) {
+    constexpr int kMenuX = 1024;
+    constexpr int kCells = 5;
+    constexpr int kCellW = kMenuX / kCells;  // 204
+    constexpr int kTitleY = 612;
+    constexpr int kValueY = 652;
+
+    lv_obj_t *titles[kCells] = {
+        objects.lbl_vnitrni_title, objects.lbl_venkovni_title, objects.lbl_vstup_title,
+        objects.lbl_vystup_title, objects.lbl_cop_title};
+    lv_obj_t *values[kCells] = {
+        objects.lbl_vnitrni_value, objects.lbl_venkovni_value, objects.lbl_vstup_value,
+        objects.lbl_vystup_value, objects.lbl_cop_value};
+
+    for (int i = 0; i < kCells; ++i) {
+        const int cellX = i * kCellW;
+        if (titles[i]) {
+            lv_obj_set_pos(titles[i], cellX, kTitleY);
+            lv_obj_set_width(titles[i], kCellW);
+            lv_obj_set_style_text_align(titles[i], LV_TEXT_ALIGN_CENTER,
+                                        LV_PART_MAIN | LV_STATE_DEFAULT);
+        }
+        if (values[i]) {
+            lv_obj_set_pos(values[i], cellX, kValueY);
+            lv_obj_set_width(values[i], kCellW);
+            lv_obj_set_style_text_align(values[i], LV_TEXT_ALIGN_CENTER,
+                                        LV_PART_MAIN | LV_STATE_DEFAULT);
+        }
+    }
 }
 
 static void setTempValueAndUnit(lv_obj_t *valueLbl, lv_obj_t *unitLbl, const char *new_val,
@@ -157,8 +187,9 @@ static void setTempValueAndUnit(lv_obj_t *valueLbl, lv_obj_t *unitLbl, const cha
          strcmp(new_val, "---") == 0)
             ? 0x8e8e93u
             : onlineColor;
-    static uint32_t s_lastCol[4] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
-    if (slot < 4 && s_lastCol[slot] != col) {
+    static uint32_t s_lastCol[5] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                    0xFFFFFFFFu};
+    if (slot < 5 && s_lastCol[slot] != col) {
         s_lastCol[slot] = col;
         lv_obj_set_style_text_color(valueLbl, lv_color_hex(col), LV_PART_MAIN | LV_STATE_DEFAULT);
         if (unitLbl) {
@@ -244,43 +275,15 @@ void create_screen_main() {
             lv_obj_set_style_border_opa(obj, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
             {
                 lv_obj_t *parent_obj = obj;
-                {
-                    // button divider_3
+                // 5 buněk × 204 px před MENU (1024)
+                const int divX[4] = {204, 408, 612, 816};
+                lv_obj_t **divObjs[4] = {
+                    &objects.button_divider_1, &objects.button_divider_2,
+                    &objects.button_divider_3, &objects.button_divider_4};
+                for (int i = 0; i < 4; ++i) {
                     lv_obj_t *obj = lv_obj_create(parent_obj);
-                    objects.button_divider_3 = obj;
-                    lv_obj_set_pos(obj, 719, 3);
-                    lv_obj_set_size(obj, 2, 120);
-                    lv_obj_set_style_pad_left(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_top(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_right(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_bottom(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_bg_opa(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_color(obj, lv_color_lighten(lv_color_hex(0x2f3237), 0), LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_opa(obj, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_width(obj, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
-                }
-                {
-                    // button divider_2
-                    lv_obj_t *obj = lv_obj_create(parent_obj);
-                    objects.button_divider_2 = obj;
-                    lv_obj_set_pos(obj, 203, -2);
-                    lv_obj_set_size(obj, 2, 120);
-                    lv_obj_set_style_pad_left(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_top(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_right(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_pad_bottom(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_bg_opa(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_color(obj, lv_color_lighten(lv_color_hex(0x2f3237), 0), LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_opa(obj, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
-                    lv_obj_set_style_border_width(obj, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
-                }
-                {
-                    // button divider_1
-                    lv_obj_t *obj = lv_obj_create(parent_obj);
-                    objects.button_divider_1 = obj;
-                    lv_obj_set_pos(obj, 421, 1);
+                    *divObjs[i] = obj;
+                    lv_obj_set_pos(obj, divX[i], 0);
                     lv_obj_set_size(obj, 2, 120);
                     lv_obj_set_style_pad_left(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_obj_set_style_pad_top(obj, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -735,110 +738,140 @@ void create_screen_main() {
             // lbl_vnitrni_title
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vnitrni_title = obj;
-            lv_obj_set_pos(obj, 25, 612);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 0, 612);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             add_style_text_24(obj);
             lv_obj_set_style_text_font(obj, &ui_font_font_cs_24, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_label_set_text_static(obj, "Vnitřní teplota");
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_text_static(obj, "Vnitřní");
         }
         {
             // lbl_vnitrni_value
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vnitrni_value = obj;
-            lv_obj_set_pos(obj, 50, 652);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 0, 652);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_text_font(obj, &lv_font_montserrat_32, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_color(obj, lv_color_hex(0xffffff), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_text(obj, "");
         }
         {
             // lbl_venkovni_title
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_venkovni_title = obj;
-            lv_obj_set_pos(obj, 229, 612);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 204, 612);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             add_style_text_24(obj);
             lv_obj_set_style_text_font(obj, &ui_font_font_cs_24, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_label_set_text_static(obj, "Venkovní teplota");
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_text_static(obj, "Venkovní");
         }
         {
             // lbl_venkovni_value
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_venkovni_value = obj;
-            lv_obj_set_pos(obj, 281, 652);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 204, 652);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_text_font(obj, &lv_font_montserrat_32, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_color(obj, lv_color_hex(0x64d2ff), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_text(obj, "");
         }
         {
             // lbl_vstup_title
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vstup_title = obj;
-            lv_obj_set_pos(obj, 524, 612);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 408, 612);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             add_style_text_24(obj);
             lv_obj_set_style_text_font(obj, &ui_font_font_cs_24, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_label_set_text_static(obj, "Teplota na vstupu");
+            lv_label_set_text_static(obj, "Vstupní voda");
         }
         {
             // lbl_vstup_value
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vstup_value = obj;
-            lv_obj_set_pos(obj, 545, 652);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 408, 652);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_text_font(obj, &lv_font_montserrat_32, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_color(obj, lv_color_hex(0xffffff), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_text(obj, "");
         }
         {
             // lbl_vystup_title
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vystup_title = obj;
-            lv_obj_set_pos(obj, 806, 612);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 612, 612);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             add_style_text_24(obj);
             lv_obj_set_style_text_font(obj, &ui_font_font_cs_24, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_label_set_text_static(obj, "Teplota na výstupu");
+            lv_label_set_text_static(obj, "Výstupní voda");
         }
         {
             // lbl_vystup_value
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.lbl_vystup_value = obj;
-            lv_obj_set_pos(obj, 823, 652);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 612, 652);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
             lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
             lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_text_font(obj, &lv_font_montserrat_32, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_color(obj, lv_color_hex(0xff9f0a), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_text(obj, "");
+        }
+        {
+            // lbl_cop_title
+            lv_obj_t *obj = lv_label_create(parent_obj);
+            objects.lbl_cop_title = obj;
+            lv_obj_set_pos(obj, 816, 612);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
+            lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
+            lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
+            lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+            add_style_text_24(obj);
+            lv_obj_set_style_text_font(obj, &ui_font_font_cs_24, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_text_static(obj, "COP");
+        }
+        {
+            // lbl_cop_value
+            lv_obj_t *obj = lv_label_create(parent_obj);
+            objects.lbl_cop_value = obj;
+            lv_obj_set_pos(obj, 816, 652);
+            lv_obj_set_size(obj, 204, LV_SIZE_CONTENT);
+            lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN);
+            lv_obj_remove_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM));
+            lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_text_font(obj, &lv_font_montserrat_32, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_color(obj, lv_color_hex(0x30d158), LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_text(obj, "");
         }
         {
@@ -873,7 +906,7 @@ void create_screen_main() {
     
     initSpControlCluster();
     layoutSpControlCluster();
-    layoutWaterTempTitles();
+    layoutBottomTelemetry();
     tick_screen_main();
 }
 
@@ -1114,24 +1147,26 @@ void tick_screen_main() {
             tick_value_change_obj = NULL;
         }
     }
+    // Spodní telemetrie + COP: stejné tempo jako občerstvení teplot (~3 s).
+    // Příkon PZEM je minutový — mezi PWR se COP jen filtruje, UI sem.
     {
-        setTempValueAndUnit(objects.lbl_vnitrni_value, nullptr,
-                            get_var_teplota_vnitrni(), 0xffffffu, 0);
-    }
-    {
-        setTempValueAndUnit(objects.lbl_venkovni_value, nullptr,
-                            get_var_teplota_venkovni(), 0x64d2ffu, 1);
-    }
-    {
-        setTempValueAndUnit(objects.lbl_vstup_value, nullptr,
-                            get_var_teplota_vody_vstup(), 0xffffffu, 2);
-    }
-    {
-        setTempValueAndUnit(objects.lbl_vystup_value, nullptr,
-                            get_var_teplota_vody_vystup(), 0xff9f0au, 3);
+        static uint32_t s_lastBottomMs = 0;
+        const uint32_t now = lv_tick_get();
+        if (s_lastBottomMs == 0 || (now - s_lastBottomMs) >= 3000u) {
+            s_lastBottomMs = now;
+            setTempValueAndUnit(objects.lbl_vnitrni_value, nullptr,
+                                get_var_teplota_vnitrni(), 0xffffffu, 0);
+            setTempValueAndUnit(objects.lbl_venkovni_value, nullptr,
+                                get_var_teplota_venkovni(), 0x64d2ffu, 1);
+            setTempValueAndUnit(objects.lbl_vstup_value, nullptr,
+                                get_var_teplota_vody_vstup(), 0xffffffu, 2);
+            setTempValueAndUnit(objects.lbl_vystup_value, nullptr,
+                                get_var_teplota_vody_vystup(), 0xff9f0au, 3);
+            setTempValueAndUnit(objects.lbl_cop_value, nullptr, get_var_cop(),
+                                0x30d158u, 4);
+        }
     }
     layoutSpControlCluster();
-    layoutWaterTempTitles();
 }
 
 #include "ui_eez_plan.h"

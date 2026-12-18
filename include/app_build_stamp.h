@@ -1,4 +1,4 @@
 #ifndef APP_BUILD_STAMP_H
 #define APP_BUILD_STAMP_H
-#define APP_FW_VERSION "261119-0802"
+#define APP_FW_VERSION "261218-0937"
 #endif

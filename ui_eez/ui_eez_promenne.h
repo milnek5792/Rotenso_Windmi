@@ -189,7 +189,7 @@
 //   horni lista: cas, Wi-Fi/MQTT status, Tichy rezim
 //   leva zona: +/- setpoint, planovac (plan_text)
 //   prava zona: RUN/STOP, 5 signal LED (sig_chod, cerpadlo, kompresor…)
-//   spodni lista: 4 telemetry + MENU
+//   spodni lista: 5 telemetry (včetně COP) + MENU
 //
 // EEZ User Actions (implementovano v ui_eez_actions.cpp):
 //   akce_teplota_plus   -> uiEez.akce_tlacitko = UI_AKCE_TEPLOTA_PLUS

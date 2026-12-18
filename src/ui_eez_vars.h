@@ -22,6 +22,7 @@ extern const char *get_var_teplota_vnitrni();
 extern void set_var_teplota_vnitrni(float value);
 extern const char *get_var_teplota_venkovni();
 extern void set_var_teplota_venkovni(float value);
+extern const char *get_var_cop();
 extern float get_var_teplota_spad();
 extern void set_var_teplota_spad(float value);
 extern int32_t get_var_rezim();

@@ -20,12 +20,15 @@ typedef struct {
   lv_chart_series_t* ser_power;
   lv_chart_series_t* ser_aux;
   lv_chart_series_t* ser_defrost;
+  lv_obj_t* chart_cop;
+  lv_chart_series_t* ser_cop;
   lv_obj_t* band_layer;
   lv_obj_t* chart_month;
   lv_chart_series_t* ser_month;
   lv_obj_t* month_val_layer;
   lv_obj_t* lbl_years;
   lv_obj_t* lbl_y_unit;
+  lv_obj_t* lbl_y_cop_unit;
 } energy_objects_t;
 
 extern energy_objects_t energyObj;

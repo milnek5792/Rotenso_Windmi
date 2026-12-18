@@ -76,7 +76,11 @@ bool storageLoadEnergyWeekPower(uint16_t* dst, size_t count);
 void storageSaveEnergyWeekPower(const uint16_t* src, size_t count);
 /** Jen jeden den (0=dnes, 1=včera). daySamples = 1440 × uint16. */
 void storageSaveEnergyWeekPowerDay(int dayIndex, const uint16_t* daySamples);
-/** Smaže meta + týdenní příkon z NVS. */
+/** Týdenní COP v RAM: count = 7*1440 uint8 (desetiny; 0 = neplatné). */
+bool storageLoadEnergyWeekCop(uint8_t* dst, size_t count);
+/** Jen jeden den (0=dnes, 1=včera). daySamples = 1440 × uint8. */
+void storageSaveEnergyWeekCopDay(int dayIndex, const uint8_t* daySamples);
+/** Smaže meta + týdenní příkon/COP z NVS. */
 void storageClearEnergyHistory(void);
 /** Uvolní staré en_p2..en_p6 (příliš velké pro NVS). */
 void storagePruneEnergyWeekPowerOldDays(void);

@@ -52,6 +52,12 @@ const char* climateEnergySeasonMonthLabel(void);
 /** dayOffset: 0 = dnes, 1 = včera, … max 6. */
 bool climateEnergyDayPowerGet(int dayOffset, const uint16_t** outSamples,
                               float* outDayKwh, int* outYmd);
+/** Minutové COP (desetiny; 0 = neplatné). */
+bool climateEnergyDayCopGet(int dayOffset, const uint8_t** outSamples);
+/** SCOP dne = Q_teplo / E_el; false = zatím bez dat. */
+bool climateEnergyDayCop(int dayOffset, float* outCop);
+bool climateEnergyMonthCop(float* outCop);
+bool climateEnergySeasonCop(float* outCop);
 uint32_t climateEnergyHistoryGen(void);
 
 static inline uint16_t climateEnergySampleWatts(uint16_t sample) {

@@ -12,6 +12,7 @@
 #include "climate_energy.h"
 #include "climate_comp_stats.h"
 #include "climate_cop.h"
+#include "climate_pump_exercise.h"
 #include "storage_config_nvs.h"
 #include "src/ui_eez_model.h"
 #include "ui_eez_nav.h"
@@ -113,6 +114,7 @@ bool drzenyZapnuty() {
 bool s_planSessionHold = false;
 
 void provedStop() {
+  climatePumpExerciseYield(false);
   lgModelLock();
   const uint8_t t = aktualniCilovaTeplota();
   lgModelUnlock();
@@ -140,6 +142,7 @@ void provedStop() {
 
 /** Dočasné vypnutí z plánu — Modbus STOP, session START se nemaže. */
 void provedPlanSuspend() {
+  climatePumpExerciseYield(false);
   lgModelLock();
   const uint8_t t = aktualniCilovaTeplota();
   lgModelUnlock();
@@ -177,6 +180,7 @@ void provedPlanSuspend() {
 }
 
 void provedStart() {
+  climatePumpExerciseYield(true);
   lgModelLock();
   const bool uzDrzeny = drzenyZapnuty();
   const bool uzBezi = (mMbRunningMode != 0u) || stavZapnuto;
@@ -601,6 +605,7 @@ void uiBusBindingsTick(void) {
   climateEnergyTick();
   climateCompStatsTick();
   climateCopTick();
+  climatePumpExerciseTick();
   uiEezSyncFromBus();
 }
 

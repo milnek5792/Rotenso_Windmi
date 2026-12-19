@@ -15,6 +15,7 @@ typedef struct {
   lv_obj_t* btn_refresh;
   lv_obj_t* lbl_cfg_status;
   lv_obj_t* lbl_live;
+  lv_obj_t* lbl_pump_ex;
 
   lv_obj_t* lbl_ctrl;
   lv_obj_t* lbl_curve;

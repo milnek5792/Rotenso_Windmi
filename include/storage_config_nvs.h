@@ -80,6 +80,13 @@ void storageSaveEnergyWeekPowerDay(int dayIndex, const uint16_t* daySamples);
 bool storageLoadEnergyWeekCop(uint8_t* dst, size_t count);
 /** Jen jeden den (0=dnes, 1=včera). daySamples = 1440 × uint8. */
 void storageSaveEnergyWeekCopDay(int dayIndex, const uint8_t* daySamples);
+/** Poslední běh oběhového čerpadla (unix s). false = ještě neuloženo. */
+bool storageLoadPumpLastEpoch(uint32_t* outEpoch);
+void storageSavePumpLastEpoch(uint32_t epoch);
+/** Rozpracované protočení — po restartu vrátit TČ do Off, pokud session zůstala OFF. */
+bool storageLoadPumpExerciseActive(void);
+void storageSavePumpExerciseActive(bool on);
+
 /** Smaže meta + týdenní příkon/COP z NVS. */
 void storageClearEnergyHistory(void);
 /** Uvolní staré en_p2..en_p6 (příliš velké pro NVS). */

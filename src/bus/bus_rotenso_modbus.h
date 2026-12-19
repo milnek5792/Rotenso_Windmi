@@ -18,6 +18,12 @@ unsigned long rotensoBusFailCount(void);
 void rotensoBusSetConfigScreenActive(bool active);
 bool rotensoBusQueueConfigWrite(uint16_t addr, uint16_t value);
 void rotensoBusRequestConfigPoll(void);
+/**
+ * Dočasný Heat/Off pro protočení čerpadla. Nemění uživatelskou session.
+ * Další požadavek přepíše předchozí, dokud zápis neodejde.
+ */
+void rotensoBusRequestExerciseMode(bool on);
+bool rotensoBusExerciseModeQueued(void);
 
 #ifdef __cplusplus
 }

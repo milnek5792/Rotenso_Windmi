@@ -51,6 +51,8 @@ constexpr const char* kKeyEnPwr5 = "en_p5";
 constexpr const char* kKeyEnPwr6 = "en_p6";
 constexpr const char* kKeyEnCop0 = "en_c0";
 constexpr const char* kKeyEnCop1 = "en_c1";
+constexpr const char* kKeyPumpLast = "pump_last";
+constexpr const char* kKeyPumpEx = "pump_ex";
 constexpr uint32_t kPlanMagic = 0x504C414Eu;
 /** v5 = pevný packed payload (nezávislý na paddingu PlanTydenConfig v RAM). */
 constexpr uint16_t kPlanVersion = 5;
@@ -1077,6 +1079,49 @@ void storagePruneEnergyWeekPowerOldDays(void) {
   NvsLock lock;
   ensureOpen();
   storagePruneEnergyWeekPowerOldDaysUnlocked();
+}
+
+bool storageLoadPumpLastEpoch(uint32_t* outEpoch) {
+  if (!outEpoch) {
+    return false;
+  }
+  NvsLock lock;
+  ensureOpen();
+  if (!s_open || !s_prefs.isKey(kKeyPumpLast)) {
+    return false;
+  }
+  *outEpoch = s_prefs.getUInt(kKeyPumpLast, 0);
+  return *outEpoch >= 1700000000u;
+}
+
+void storageSavePumpLastEpoch(uint32_t epoch) {
+  if (epoch < 1700000000u) {
+    return;
+  }
+  NvsLock lock;
+  ensureOpen();
+  if (!s_open) {
+    return;
+  }
+  (void)s_prefs.putUInt(kKeyPumpLast, epoch);
+}
+
+bool storageLoadPumpExerciseActive(void) {
+  NvsLock lock;
+  ensureOpen();
+  if (!s_open) {
+    return false;
+  }
+  return s_prefs.getBool(kKeyPumpEx, false);
+}
+
+void storageSavePumpExerciseActive(bool on) {
+  NvsLock lock;
+  ensureOpen();
+  if (!s_open) {
+    return;
+  }
+  (void)s_prefs.putBool(kKeyPumpEx, on);
 }
 
 void storageClearEnergyHistory(void) {

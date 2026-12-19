@@ -5,6 +5,7 @@
 #include "bus_rotenso_config.h"
 #include "climate_comp_stats.h"
 #include "climate_cop.h"
+#include "climate_pump_exercise.h"
 #include "climate_scheduler.h"
 #include "src/bus/bus_rotenso_modbus.h"
 #include "src/bus_lg_model.h"
@@ -542,9 +543,12 @@ void uiHpConfigCreate(void) {
 
   lv_obj_t* right = makePanel(scr, kMargin + colW + kGap, topY, colW, bodyH);
   makeLabel(right, kPad, 6, colW - 2 * kPad, "Live diagnostika (RO)", kColOrange);
+  hpConfigObj.lbl_pump_ex =
+      makeLabel(right, kPad, 36, colW - 2 * kPad, "Protočení čerpadla: -",
+                kColMuted);
   hpConfigObj.lbl_live =
-      makeLabel(right, kPad, 40, colW - 2 * kPad, "...", kColText);
-  lv_obj_set_height(hpConfigObj.lbl_live, bodyH - 56);
+      makeLabel(right, kPad, 68, colW - 2 * kPad, "...", kColText);
+  lv_obj_set_height(hpConfigObj.lbl_live, bodyH - 84);
   lv_label_set_long_mode(hpConfigObj.lbl_live, LV_LABEL_LONG_WRAP);
 
   s_created = true;
@@ -667,6 +671,16 @@ void uiHpConfigTick(void) {
         setLabelIfChanged(hpConfigObj.lbl_cfg_status, "Načítám registry...");
       }
     }
+  }
+
+  {
+    char pumpLine[72];
+    climatePumpExerciseStatus(pumpLine, sizeof(pumpLine));
+    setLabelIfChanged(hpConfigObj.lbl_pump_ex, pumpLine);
+    const uint32_t pumpColor =
+        climatePumpExerciseActive() ? kColGreen : kColMuted;
+    lv_obj_set_style_text_color(hpConfigObj.lbl_pump_ex, lv_color_hex(pumpColor),
+                                LV_PART_MAIN | LV_STATE_DEFAULT);
   }
 
   WindmiLiveSnap live = {};

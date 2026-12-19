@@ -64,6 +64,9 @@ uint8_t s_cfgQTail = 0;
 uint8_t s_cfgQCount = 0;
 
 /** Obrazovka konfigurace TČ — číst RW registry (jinak MVP jen live). */
+volatile bool s_exReq = false;
+volatile bool s_exOn = false;
+
 bool s_cfgScreen = false;
 bool s_cfgNeedPoll = false;
 uint32_t s_cfgPollAfterMs = 0;  // odložený poll po zápisu
@@ -397,6 +400,19 @@ bool processOneWrite() {
       lgModelUnlock();
       return true;
     }
+  }
+
+  if (s_exReq) {
+    const uint16_t mode =
+        s_exOn ? (uint16_t)WINDMI_SET_HEAT : (uint16_t)WINDMI_SET_OFF;
+    Serial.printf("[WM] WR EXERCISE MODE %u\n", (unsigned)mode);
+    if (!mbWriteSingle((uint16_t)WINDMI_REG_SETTING_MODE, mode)) {
+      s_writeNextMs = millis() + 500u;
+      return true;
+    }
+    s_writeNextMs = 0;
+    s_exReq = false;
+    return true;
   }
 
   {
@@ -923,4 +939,13 @@ bool rotensoBusQueueConfigWrite(uint16_t addr, uint16_t value) {
 void rotensoBusRequestConfigPoll(void) {
   s_cfgNeedPoll = true;
   s_cfgStep = 0;
+}
+
+void rotensoBusRequestExerciseMode(bool on) {
+  s_exOn = on;
+  s_exReq = true;
+}
+
+bool rotensoBusExerciseModeQueued(void) {
+  return s_exReq;
 }

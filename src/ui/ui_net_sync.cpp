@@ -5,6 +5,7 @@
 #include "climate_plan.h"
 #include "climate_regulator.h"
 #include "climate_energy.h"
+#include "climate_pump_exercise.h"
 #include "climate_room.h"
 #if LG_HAS_H2_UART_ROOM
 #include "climate_room_uart.h"
@@ -136,6 +137,7 @@ void uiNetInit(void) {
   climatePlanInit();
   climateRegulatorInit();
   climateEnergyInit();
+  climatePumpExerciseInit();
   uiNetSyncWifi();
 }
 
